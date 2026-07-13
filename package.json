@@ -6,6 +6,7 @@
   },
   "description": "Switch between multiple OpenAI Codex accounts from the terminal or a macOS menu bar app.",
   "type": "module",
+  "main": "src/menubar.js",
   "bin": {
     "codex-acct": "bin/codex-acct.js",
     "cxa": "bin/codex-acct.js"
@@ -22,7 +23,8 @@
   "scripts": {
     "test": "node --test",
     "start": "node bin/codex-acct.js",
-    "menubar": "electron src/menubar.js"
+    "menubar": "electron src/menubar.js",
+    "build:mac": "electron-packager . \"Codex Acct\" --platform=darwin --arch=arm64 --electron-version=42.4.1 --out=dist --overwrite --app-bundle-id=com.vlntnbb.codex-acct --app-category-type=public.app-category.utilities --extend-info=build/electron-info.plist --no-asar --prune=true --ignore='^/(dist|test|openspec|\\.git|\\.github|\\.codex|node_modules|vlntnbb-codex-acct-.*\\.tgz)($|/)'"
   },
   "optionalDependencies": {
     "electron": "^42.4.1"
@@ -45,5 +47,8 @@
   "bugs": {
     "url": "https://github.com/vlntnbb/codex-acct/issues"
   },
-  "homepage": "https://github.com/vlntnbb/codex-acct#readme"
+  "homepage": "https://github.com/vlntnbb/codex-acct#readme",
+  "devDependencies": {
+    "@electron/packager": "^20.0.1"
+  }
 }

@@ -1,6 +1,7 @@
 import { app, dialog, Menu, nativeImage, Notification, shell, Tray } from 'electron';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
@@ -15,8 +16,8 @@ const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const BLINK_INTERVAL_MS = 5 * 60 * 1000;
 const BLINK_STEP_MS = 350;
 const USAGE_SETTINGS_URL = 'https://chatgpt.com/codex/settings/usage';
-const CLI_BIN = fileURLToPath(new URL('../bin/codex-acct.js', import.meta.url));
-const PROJECT_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PROJECT_ROOT = app.isPackaged ? path.join(process.resourcesPath, 'app') : fileURLToPath(new URL('..', import.meta.url));
+const CLI_BIN = path.join(PROJECT_ROOT, 'bin/codex-acct.js');
 const ICON_COLORS = {
   green: '#46e6a4',
   yellow: '#f6c343',
