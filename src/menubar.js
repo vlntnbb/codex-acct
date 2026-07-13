@@ -9,7 +9,7 @@ import { preserveActiveAccount, switchTo } from './accounts.js';
 import { isCodexDesktopRunning } from './codex.js';
 import { accountsDir, indexFilePath } from './config.js';
 import { repairCodexConfig } from './codexConfig.js';
-import { fetchAllAccountLimitStatuses } from './limits.js';
+import { distinctDisplayWindows, fetchAllAccountLimitStatuses } from './limits.js';
 import { humanizeExp } from './ui.js';
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
@@ -229,13 +229,12 @@ async function saveCurrentLogin() {
 
 function statusSummary(status) {
   if (status.error) return 'error';
-  const fiveHour = percent(status.windows.fiveHour);
-  const weekly = percent(status.windows.weekly);
-  const primary = percent(status.windows.primary);
-  const parts = [];
-  if (fiveHour !== null) parts.push(`5h ${fiveHour}%`);
-  if (weekly !== null) parts.push(`W${weekly}%`);
-  if (fiveHour === null && primary !== null) parts.push(`${durationLabel(status.windows.primary)} ${primary}%`);
+  const parts = distinctDisplayWindows(status.windows)
+    .map(({ window }) => {
+      const value = percent(window);
+      return value === null ? null : `${durationLabel(window)} ${value}%`;
+    })
+    .filter(Boolean);
   return parts.join(' ') || 'limits n/a';
 }
 
@@ -309,27 +308,22 @@ function windowItems(status) {
     return [infoItem(`Error: ${status.error}`)];
   }
 
-  const items = [
-    infoItem(`5h: ${bar(status.windows.fiveHour)}`),
-    infoItem(`Weekly: ${bar(status.windows.weekly)}`),
-  ];
+  const windows = distinctDisplayWindows(status.windows);
+  const items = windows.map(({ kind, window }) => {
+    let label = `${kind === 'primary' ? 'Primary' : 'Secondary'} ${durationLabel(window)}`;
+    if (kind === 'fiveHour') label = '5h';
+    if (kind === 'weekly') label = 'Weekly';
+    return infoItem(`${label}: ${bar(window)}`);
+  });
+  if (items.length === 0) items.push(infoItem('Usage windows unavailable'));
 
-  if (!status.windows.fiveHour && status.windows.primary) {
-    items.push(infoItem(`Primary ${durationLabel(status.windows.primary)}: ${bar(status.windows.primary)}`));
-  }
-  if (status.windows.secondary && status.windows.secondary !== status.windows.weekly) {
-    items.push(infoItem(`Secondary ${durationLabel(status.windows.secondary)}: ${bar(status.windows.secondary)}`));
-  }
-
-  const resetLines = [status.windows.fiveHour, status.windows.weekly, status.windows.primary]
-    .filter(Boolean)
-    .map((window) => `${durationLabel(window)} ${resetLabel(window)}`);
-  for (const line of [...new Set(resetLines)]) {
+  for (const { window } of windows) {
+    const line = `${durationLabel(window)} ${resetLabel(window)}`;
     items.push(infoItem(line));
   }
 
-  if (status.resetCredits !== null) {
-    items.push(infoItem(`Reset credits: ${status.resetCredits}`));
+  if (Number(status.resetCredits) > 0) {
+    items.push(infoItem(`Rate-limit resets: ${status.resetCredits} available`));
   }
 
   return items;

@@ -261,6 +261,32 @@ export function displayWindows(snapshot) {
   };
 }
 
+function sameWindow(left, right) {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.usedPercent === right.usedPercent &&
+    left.remainingPercent === right.remainingPercent &&
+    left.windowDurationMins === right.windowDurationMins &&
+    left.resetsAt === right.resetsAt
+  );
+}
+
+export function distinctDisplayWindows(windows) {
+  const entries = [
+    { kind: 'fiveHour', window: windows?.fiveHour },
+    { kind: 'weekly', window: windows?.weekly },
+    { kind: 'primary', window: windows?.primary },
+    { kind: 'secondary', window: windows?.secondary },
+  ];
+  const result = [];
+  for (const entry of entries) {
+    if (!entry.window || result.some((item) => sameWindow(item.window, entry.window))) continue;
+    result.push(entry);
+  }
+  return result;
+}
+
 function preferredSnapshot(snapshots) {
   return snapshots.find((snapshot) => snapshot.limitId === 'codex') || snapshots[0] || null;
 }

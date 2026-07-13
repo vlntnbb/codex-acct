@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { codexUsageUrl, displayWindows, rateLimitSnapshotsFromPayload } from '../src/limits.js';
+import {
+  codexUsageUrl,
+  displayWindows,
+  distinctDisplayWindows,
+  rateLimitSnapshotsFromPayload,
+} from '../src/limits.js';
 
 test('codexUsageUrl uses ChatGPT wham path for backend-api bases', () => {
   assert.equal(codexUsageUrl('https://chatgpt.com/backend-api'), 'https://chatgpt.com/backend-api/wham/usage');
@@ -82,4 +87,42 @@ test('displayWindows only promotes 5h and weekly windows', () => {
   assert.equal(windows.fiveHour, null);
   assert.equal(windows.weekly, null);
   assert.equal(windows.secondary.remainingPercent, 95);
+});
+
+test('distinctDisplayWindows does not repeat a weekly primary window', () => {
+  const [snapshot] = rateLimitSnapshotsFromPayload({
+    plan_type: 'pro',
+    rate_limit: {
+      primary_window: {
+        used_percent: 0,
+        limit_window_seconds: 604800,
+        reset_at: 1784487563,
+      },
+    },
+  });
+
+  const entries = distinctDisplayWindows(displayWindows(snapshot));
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].kind, 'weekly');
+  assert.equal(entries[0].window.remainingPercent, 100);
+});
+
+test('distinctDisplayWindows keeps separate 5h and weekly windows', () => {
+  const [snapshot] = rateLimitSnapshotsFromPayload({
+    rate_limit: {
+      primary_window: {
+        used_percent: 24,
+        limit_window_seconds: 18000,
+        reset_at: 1781737333,
+      },
+      secondary_window: {
+        used_percent: 13,
+        limit_window_seconds: 604800,
+        reset_at: 1782306104,
+      },
+    },
+  });
+
+  const entries = distinctDisplayWindows(displayWindows(snapshot));
+  assert.deepEqual(entries.map((entry) => entry.kind), ['fiveHour', 'weekly']);
 });
