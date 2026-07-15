@@ -39,8 +39,10 @@ const OPTIONS = {
   import: { type: 'string' },
   refresh: { type: 'boolean' },
   'kill-codex': { type: 'boolean' },
+  'kill-chatgpt-app': { type: 'boolean' },
   'kill-codex-app': { type: 'boolean' },
   'kill-codex-desktop': { type: 'boolean' },
+  'restart-chatgpt-app': { type: 'boolean' },
   'restart-codex-app': { type: 'boolean' },
   'restart-codex-desktop': { type: 'boolean' },
   'keep-current': { type: 'boolean' },
@@ -54,10 +56,10 @@ Usage
   codex-acct                          open the interactive account picker
   codex-acct use <alias|email|#>      switch the active account
   codex-acct use --kill-codex <alias> kill Codex CLI, then switch the active account
-  codex-acct use --restart-codex-app <alias>
-                                      gracefully restart the macOS Codex desktop app around switching
-  codex-acct use --kill-codex-app <alias>
-                                      force-kill the macOS Codex desktop app before switching
+  codex-acct use --restart-chatgpt-app <alias>
+                                      gracefully restart the macOS ChatGPT desktop app around switching
+  codex-acct use --kill-chatgpt-app <alias>
+                                      force-kill the macOS ChatGPT desktop app before switching
   codex-acct ls                       list saved accounts
   codex-acct limits                   show Codex 5h/weekly limit status
   codex-acct who                      show the active account
@@ -79,10 +81,12 @@ Options
   --json          machine-readable output (ls, who)
   --refresh       refresh OAuth tokens before reading limits
   --kill-codex    terminate Codex CLI before switching
-  --restart-codex-app
-                  gracefully quit and reopen the macOS Codex desktop app around switching
-  --kill-codex-app
-                  force-kill the macOS Codex desktop app before switching
+  --restart-chatgpt-app
+                  gracefully quit and reopen the macOS ChatGPT desktop app around switching
+                  (legacy alias: --restart-codex-app)
+  --kill-chatgpt-app
+                  force-kill the macOS ChatGPT desktop app before switching
+                  (legacy alias: --kill-codex-app)
   --keep-current  after add, restore the account that was active before login
   --fix           repair known Codex config issues (doctor)
   --force, -f      override safety refusals (remove the active account)
@@ -142,7 +146,7 @@ function announcePreserved(preserved) {
 
 function warnRestart({ desktopRestarted = false } = {}) {
   if (desktopRestarted) {
-    console.log(paint('gray', 'Codex Desktop was reopened after switching.'));
+    console.log(paint('gray', 'ChatGPT desktop app was reopened after switching.'));
     return;
   }
   const running = isCodexRunning();
@@ -150,7 +154,7 @@ function warnRestart({ desktopRestarted = false } = {}) {
   if (running === true) {
     console.log(paint('yellow', 'Codex appears to be running — restart it for the switch to take effect.'));
   } else if (desktopRunning === true) {
-    console.log(paint('yellow', 'Codex Desktop is still running — restart it to pick up the switched account.'));
+    console.log(paint('yellow', 'ChatGPT desktop app is still running — restart it to pick up the switched account.'));
   } else {
     console.log(paint('gray', 'Restart Codex (or the IDE extension) for the switch to take effect.'));
   }
@@ -166,9 +170,9 @@ function announceTerminated(terminated) {
 function announceDesktopRestart(result) {
   if (!result?.desktopQuit?.wasRunning) return;
   if (result.desktopOpen?.opened) {
-    console.log(paint('gray', 'gracefully restarted Codex Desktop after switching'));
+    console.log(paint('gray', 'gracefully restarted ChatGPT desktop app after switching'));
   } else {
-    console.log(paint('yellow', 'Codex Desktop quit cleanly, but could not be reopened automatically.'));
+    console.log(paint('yellow', 'ChatGPT desktop app quit cleanly, but could not be reopened automatically.'));
   }
 }
 
@@ -219,8 +223,12 @@ async function cmdUse(args, values) {
   if (!target) return cmdPick();
   const alias = resolveTarget(target);
   repairCodexConfigIfNeeded();
-  const killCodexDesktop = Boolean(values['kill-codex-app'] || values['kill-codex-desktop']);
-  const restartCodexDesktop = Boolean(values['restart-codex-app'] || values['restart-codex-desktop']);
+  const killCodexDesktop = Boolean(
+    values['kill-chatgpt-app'] || values['kill-codex-app'] || values['kill-codex-desktop'],
+  );
+  const restartCodexDesktop = Boolean(
+    values['restart-chatgpt-app'] || values['restart-codex-app'] || values['restart-codex-desktop'],
+  );
   const result = switchTo(alias, {
     killCodex: Boolean(values['kill-codex'] || killCodexDesktop || restartCodexDesktop),
     killCodexDesktop,

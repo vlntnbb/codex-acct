@@ -443,9 +443,9 @@ async function switchAccount(alias) {
     const result = switchTo(alias, { killCodex: true, restartCodexDesktop: true });
     const killed = (result.terminated || []).reduce((sum, item) => sum + (Number(item.killed) || 0), 0);
     const desktopNote = result.desktopOpen?.opened
-      ? '; Codex Desktop restarted'
+      ? '; ChatGPT desktop app restarted'
       : isCodexDesktopRunning()
-        ? '; restart Codex Desktop to pick it up'
+        ? '; restart ChatGPT desktop app to pick it up'
         : '';
     new Notification({
       title: 'codex-acct',

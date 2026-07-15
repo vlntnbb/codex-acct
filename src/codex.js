@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 
-const CODEX_DESKTOP_APP_NAME = 'Codex';
-const CODEX_DESKTOP_PROCESS_NAME = 'Codex';
+const CODEX_DESKTOP_BUNDLE_ID = 'com.openai.codex';
+const CODEX_DESKTOP_PROCESS_NAMES = ['ChatGPT', 'Codex'];
 
 export function codexBinary() {
   return process.env.CODEX_BIN || 'codex';
@@ -45,24 +45,26 @@ export function isCodexRunning() {
   }
 }
 
-export function isCodexDesktopRunning() {
-  if (process.platform !== 'darwin') return false;
+export function isCodexDesktopRunning({ platform = process.platform, spawn = spawnSync } = {}) {
+  if (platform !== 'darwin') return false;
   try {
-    const out = spawnSync('pgrep', ['-x', CODEX_DESKTOP_PROCESS_NAME], { encoding: 'utf8' });
-    if (out.error) return null;
-    return out.status === 0 && Boolean(out.stdout && out.stdout.trim());
+    return CODEX_DESKTOP_PROCESS_NAMES.some((name) => pidLinesForExactName(name, spawn).length > 0);
   } catch {
     return null;
   }
 }
 
-function pidLinesForExactName(name) {
-  const out = spawnSync('pgrep', ['-x', name], { encoding: 'utf8' });
+function pidLinesForExactName(name, spawn = spawnSync) {
+  const out = spawn('pgrep', ['-x', name], { encoding: 'utf8' });
   if (out.error || out.status !== 0 || typeof out.stdout !== 'string') return [];
   return out.stdout
     .split(/\s+/)
     .map((pid) => pid.trim())
     .filter(Boolean);
+}
+
+function codexDesktopPids(spawn = spawnSync) {
+  return [...new Set(CODEX_DESKTOP_PROCESS_NAMES.flatMap((name) => pidLinesForExactName(name, spawn)))];
 }
 
 function sleepSync(ms) {
@@ -88,19 +90,19 @@ function waitForExit(pids, timeoutMs = 2000) {
   return alive;
 }
 
-export function quitCodexDesktopGracefully({ timeoutMs = 15000 } = {}) {
-  if (process.platform !== 'darwin') {
+export function quitCodexDesktopGracefully({ timeoutMs = 15000, platform = process.platform, spawn = spawnSync } = {}) {
+  if (platform !== 'darwin') {
     return { supported: false, wasRunning: false, quitRequested: false, exited: true };
   }
 
-  const pids = pidLinesForExactName(CODEX_DESKTOP_PROCESS_NAME);
+  const pids = codexDesktopPids(spawn);
   if (pids.length === 0) {
     return { supported: true, wasRunning: false, quitRequested: false, exited: true };
   }
 
-  const result = spawnSync(
+  const result = spawn(
     'osascript',
-    ['-e', `tell application ${JSON.stringify(CODEX_DESKTOP_APP_NAME)} to quit`],
+    ['-e', `tell application id ${JSON.stringify(CODEX_DESKTOP_BUNDLE_ID)} to quit`],
     { encoding: 'utf8' },
   );
   if (result.error) {
@@ -125,11 +127,11 @@ export function quitCodexDesktopGracefully({ timeoutMs = 15000 } = {}) {
   };
 }
 
-export function openCodexDesktop() {
-  if (process.platform !== 'darwin') {
+export function openCodexDesktop({ platform = process.platform, spawn = spawnSync } = {}) {
+  if (platform !== 'darwin') {
     return { supported: false, opened: false };
   }
-  const result = spawnSync('open', ['-a', CODEX_DESKTOP_APP_NAME], { encoding: 'utf8' });
+  const result = spawn('open', ['-b', CODEX_DESKTOP_BUNDLE_ID], { encoding: 'utf8' });
   if (result.error) {
     return { supported: true, opened: false, error: result.error.message };
   }
@@ -177,7 +179,7 @@ export function codexProcessNamesToTerminate({ platform = process.platform, incl
 
   const names = ['codex'];
   if (platform === 'darwin' && includeDesktop) {
-    names.push(CODEX_DESKTOP_PROCESS_NAME);
+    names.push(...CODEX_DESKTOP_PROCESS_NAMES);
   }
   return names;
 }

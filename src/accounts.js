@@ -150,7 +150,7 @@ export function prepareCodexForSwitch(
   if (restartCodexDesktop) {
     desktopQuit = quitDesktop();
     if (desktopQuit?.wasRunning && !desktopQuit.exited) {
-      throw new UserError('Codex Desktop did not quit cleanly; account switch was cancelled');
+      throw new UserError('ChatGPT desktop app did not quit cleanly; account switch was cancelled');
     }
   }
 
