@@ -22,6 +22,11 @@ The tool SHALL save a Codex credential set as a named snapshot under `~/.codex/a
 - **WHEN** the user saves an account without specifying an alias
 - **THEN** the alias is derived from the email local-part, sanitized to alias-safe characters, and suffixed if it collides with an existing alias
 
+#### Scenario: Reuse the alias of an existing identity
+
+- **WHEN** the user logs in without specifying an alias and the resulting `chatgpt_account_id` is already saved
+- **THEN** the existing snapshot is updated under its current alias instead of creating a duplicate alias
+
 #### Scenario: Reject malformed credentials
 
 - **WHEN** the source file has neither a decodable id-token nor a non-null API key
@@ -145,4 +150,3 @@ The tool SHALL swap only `auth.json`, never the rest of the Codex home. It SHALL
 
 - **WHEN** `CODEX_HOME` or `CODEX_BIN` is set
 - **THEN** the tool targets that Codex home and that login binary instead of the defaults
-

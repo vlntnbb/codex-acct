@@ -67,6 +67,13 @@ function findAliasByAccountId(index, accountId) {
   return entry ? entry[0] : null;
 }
 
+export function aliasForIdentity(identity, index = loadIndex()) {
+  return (
+    findAliasByAccountId(index, identity?.accountId) ||
+    uniqueAlias(aliasFromEmail(identity?.email), index)
+  );
+}
+
 export function registerAccount(alias, { authData, sourceFile }) {
   const auth = authData ?? readJsonFile(sourceFile);
   const identity = identityFromAuth(auth);
@@ -91,7 +98,11 @@ export function registerAccount(alias, { authData, sourceFile }) {
   if (!index.default) index.default = alias;
   saveIndex(index);
 
-  return { identity, duplicateOf: duplicateOf ? duplicateOf[0] : null };
+  return {
+    identity,
+    created: !previous,
+    duplicateOf: duplicateOf ? duplicateOf[0] : null,
+  };
 }
 
 export function preserveActiveAccount() {

@@ -16,7 +16,7 @@ import { fetchAllAccountLimitStatuses } from './limits.js';
 import { inspectCodexConfig, repairCodexConfig } from './codexConfig.js';
 import {
   activeIdentity,
-  aliasFromEmail,
+  aliasForIdentity,
   listAccounts,
   preserveActiveAccount,
   readActiveAuth,
@@ -24,7 +24,6 @@ import {
   removeAccount,
   renameAccount,
   switchTo,
-  uniqueAlias,
   validateAlias,
 } from './accounts.js';
 
@@ -176,8 +175,10 @@ function announceDesktopRestart(result) {
   }
 }
 
-function reportAdded(alias, identity, duplicateOf) {
-  console.log(`${paint('green', 'saved')} ${paint('bold', alias)} (${describe(identity)})`);
+function reportAdded(alias, identity, duplicateOf, created = true) {
+  console.log(
+    `${paint('green', created ? 'saved' : 'updated')} ${paint('bold', alias)} (${describe(identity)})`,
+  );
   if (duplicateOf) {
     console.log(paint('yellow', `note: this is the same account as '${duplicateOf}' (same account id)`));
   }
@@ -342,10 +343,10 @@ async function cmdAdd(args, values) {
     const file = path.resolve(values.import);
     if (!fileExists(file)) throw new UserError(`file not found: ${file}`);
     const identitySource = identityFromAuth(readJsonFile(file));
-    const alias = args[0] || uniqueAlias(aliasFromEmail(identitySource.email), loadIndex());
+    const alias = args[0] || aliasForIdentity(identitySource);
     validateAlias(alias);
-    const { identity, duplicateOf } = registerAccount(alias, { sourceFile: file });
-    reportAdded(alias, identity, duplicateOf);
+    const { identity, duplicateOf, created } = registerAccount(alias, { sourceFile: file });
+    reportAdded(alias, identity, duplicateOf, created);
     return 0;
   }
 
@@ -353,10 +354,10 @@ async function cmdAdd(args, values) {
     const auth = readActiveAuth();
     if (!auth) throw new UserError('not logged in; nothing to save. Run `codex login` first, or use plain `add`.');
     const identitySource = identityFromAuth(auth);
-    const alias = args[0] || uniqueAlias(aliasFromEmail(identitySource.email), loadIndex());
+    const alias = args[0] || aliasForIdentity(identitySource);
     validateAlias(alias);
-    const { identity, duplicateOf } = registerAccount(alias, { authData: auth });
-    reportAdded(alias, identity, duplicateOf);
+    const { identity, duplicateOf, created } = registerAccount(alias, { authData: auth });
+    reportAdded(alias, identity, duplicateOf, created);
     return 0;
   }
 
@@ -377,10 +378,10 @@ async function cmdAdd(args, values) {
   const auth = readActiveAuth();
   if (!auth) throw new UserError('login finished but no auth.json was written');
   const identitySource = identityFromAuth(auth);
-  const alias = args[0] || uniqueAlias(aliasFromEmail(identitySource.email), loadIndex());
+  const alias = args[0] || aliasForIdentity(identitySource);
   validateAlias(alias);
-  const { identity, duplicateOf } = registerAccount(alias, { authData: auth });
-  reportAdded(alias, identity, duplicateOf);
+  const { identity, duplicateOf, created } = registerAccount(alias, { authData: auth });
+  reportAdded(alias, identity, duplicateOf, created);
   if (values['keep-current'] && preserved?.alias) {
     const { identity: restoredIdentity } = switchTo(preserved.alias);
     console.log(

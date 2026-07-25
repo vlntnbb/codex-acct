@@ -7,6 +7,7 @@ import path from 'node:path';
 import { authFilePath, codexHome } from '../src/config.js';
 import { readJsonFile } from '../src/fsx.js';
 import {
+  aliasForIdentity,
   aliasFromEmail,
   listAccounts,
   prepareCodexForSwitch,
@@ -51,6 +52,49 @@ test('uniqueAlias avoids collisions', () => {
   const index = { accounts: { work: {}, 'work-2': {} } };
   assert.equal(uniqueAlias('work', index), 'work-3');
   assert.equal(uniqueAlias('fresh', index), 'fresh');
+});
+
+test('aliasForIdentity reuses an existing alias for the same account id', () => {
+  const index = {
+    accounts: {
+      'admin.oo-2': {
+        accountId: 'acc-existing',
+        email: 'admin.oo+2@bbooster.io',
+      },
+    },
+  };
+
+  assert.equal(
+    aliasForIdentity(
+      {
+        accountId: 'acc-existing',
+        email: 'admin.oo+2@bbooster.io',
+      },
+      index,
+    ),
+    'admin.oo-2',
+  );
+});
+
+test('aliasForIdentity creates a unique alias for a different account id', () => {
+  const index = {
+    accounts: {
+      'admin.oo-2': {
+        accountId: 'acc-existing',
+      },
+    },
+  };
+
+  assert.equal(
+    aliasForIdentity(
+      {
+        accountId: 'acc-new',
+        email: 'admin.oo+2@bbooster.io',
+      },
+      index,
+    ),
+    'admin.oo-2-2',
+  );
 });
 
 test('register, list and detect the active account', () => {
