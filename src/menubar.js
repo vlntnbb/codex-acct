@@ -8,7 +8,11 @@ import { preserveActiveAccount, switchTo } from './accounts.js';
 import { isCodexDesktopRunning } from './codex.js';
 import { accountsDir, indexFilePath } from './config.js';
 import { repairCodexConfig } from './codexConfig.js';
-import { distinctDisplayWindows, fetchAllAccountLimitStatuses } from './limits.js';
+import {
+  distinctDisplayWindows,
+  fetchAllAccountLimitStatuses,
+  isAuthenticationError,
+} from './limits.js';
 import { buildAddAccountScript, createTerminalCommandFile } from './terminal.js';
 import { humanizeExp } from './ui.js';
 
@@ -180,12 +184,13 @@ function infoItem(label) {
   return { label, enabled: true };
 }
 
-async function addAnotherAccount() {
+async function openAccountLogin(alias = null) {
   try {
     const script = buildAddAccountScript({
       execPath: process.execPath,
       cliBin: CLI_BIN,
       projectRoot: PROJECT_ROOT,
+      alias,
     });
     const commandFile = createTerminalCommandFile(script, { tempRoot: app.getPath('temp') });
     const error = await shell.openPath(commandFile);
@@ -193,7 +198,9 @@ async function addAnotherAccount() {
   } catch (err) {
     dialog.showErrorBox(
       'codex-acct',
-      `Could not open the account login flow: ${err instanceof Error ? err.message : String(err)}`,
+      `Could not open the ${alias ? `re-login flow for “${alias}”` : 'account login flow'}: ${
+        err instanceof Error ? err.message : String(err)
+      }`,
     );
   }
 }
@@ -228,7 +235,7 @@ async function saveCurrentLogin() {
 }
 
 function statusSummary(status) {
-  if (status.error) return 'error';
+  if (status.error) return isAuthenticationError(status.error) ? 'login expired' : 'error';
   const parts = distinctDisplayWindows(status.windows)
     .map(({ window }) => {
       const value = percent(window);
@@ -331,6 +338,16 @@ function windowItems(status) {
 
 function accountMenu(status) {
   const disabled = Boolean(switchingAlias) || status.isActive;
+  const reloginItems = isAuthenticationError(status.error)
+    ? [
+        {
+          label: 'Re-login this account...',
+          enabled: !switchingAlias,
+          click: () => openAccountLogin(status.alias),
+        },
+        { type: 'separator' },
+      ]
+    : [];
   return {
     label: `${status.isActive ? '[active] ' : ''}${status.alias}  ${statusSummary(status)}`,
     submenu: [
@@ -339,6 +356,7 @@ function accountMenu(status) {
       { type: 'separator' },
       ...windowItems(status),
       { type: 'separator' },
+      ...reloginItems,
       {
         label: switchingAlias === status.alias ? 'Switching...' : 'Switch to this account',
         enabled: !disabled,
@@ -374,7 +392,7 @@ function rebuildMenu() {
     {
       label: 'Add another account...',
       enabled: !switchingAlias,
-      click: () => addAnotherAccount(),
+      click: () => openAccountLogin(),
     },
     { type: 'separator' },
     {

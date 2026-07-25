@@ -5,12 +5,19 @@ import {
   codexUsageUrl,
   displayWindows,
   distinctDisplayWindows,
+  isAuthenticationError,
   rateLimitSnapshotsFromPayload,
 } from '../src/limits.js';
 
 test('codexUsageUrl uses ChatGPT wham path for backend-api bases', () => {
   assert.equal(codexUsageUrl('https://chatgpt.com/backend-api'), 'https://chatgpt.com/backend-api/wham/usage');
   assert.equal(codexUsageUrl('https://example.test'), 'https://example.test/api/codex/usage');
+});
+
+test('isAuthenticationError recognizes expired login failures', () => {
+  assert.equal(isAuthenticationError('token refresh failed with 401'), true);
+  assert.equal(isAuthenticationError('refresh token is missing'), true);
+  assert.equal(isAuthenticationError('request timed out'), false);
 });
 
 test('rateLimitSnapshotsFromPayload maps primary, weekly and additional limits', () => {

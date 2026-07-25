@@ -14,6 +14,7 @@ export function buildAddAccountScript({
   execPath,
   cliBin,
   projectRoot,
+  alias = null,
   env = process.env,
 }) {
   const assignments = [
@@ -27,7 +28,10 @@ export function buildAddAccountScript({
     shellQuote(cliBin),
     'add',
     '--keep-current',
-  ].join(' ');
+    alias ? shellQuote(alias) : null,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return [
     '#!/bin/zsh -l',

@@ -19,6 +19,14 @@ export class UsageFetchError extends Error {
   }
 }
 
+export function isAuthenticationError(error) {
+  const message = error instanceof Error ? error.message : String(error || '');
+  return (
+    /\b(?:401|403)\b/.test(message) ||
+    /token refresh|refresh token|authentication required|not a ChatGPT login/i.test(message)
+  );
+}
+
 function nodeFetch(url, { method = 'GET', headers = {}, body = null } = {}) {
   return new Promise((resolve, reject) => {
     const parsed = new URL(url);
