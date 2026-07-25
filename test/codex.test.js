@@ -2,11 +2,34 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  codexBinary,
   codexProcessNamesToTerminate,
   isCodexDesktopRunning,
   openCodexDesktop,
   quitCodexDesktopGracefully,
 } from '../src/codex.js';
+
+test('codexBinary honors an explicit CODEX_BIN', () => {
+  assert.equal(
+    codexBinary({
+      env: { CODEX_BIN: '/custom/codex' },
+      platform: 'darwin',
+      fileExists: () => true,
+    }),
+    '/custom/codex',
+  );
+});
+
+test('codexBinary uses the CLI bundled with ChatGPT on macOS', () => {
+  assert.equal(
+    codexBinary({ env: {}, platform: 'darwin', fileExists: () => true }),
+    '/Applications/ChatGPT.app/Contents/Resources/codex',
+  );
+});
+
+test('codexBinary falls back to PATH when no bundled CLI is available', () => {
+  assert.equal(codexBinary({ env: {}, platform: 'linux', fileExists: () => false }), 'codex');
+});
 
 test('codexProcessNamesToTerminate does not include macOS desktop app by default', () => {
   assert.deepEqual(codexProcessNamesToTerminate({ platform: 'darwin' }), ['codex']);

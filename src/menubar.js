@@ -1,5 +1,4 @@
 import { app, dialog, Menu, nativeImage, Notification, shell, Tray } from 'electron';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +9,7 @@ import { isCodexDesktopRunning } from './codex.js';
 import { accountsDir, indexFilePath } from './config.js';
 import { repairCodexConfig } from './codexConfig.js';
 import { distinctDisplayWindows, fetchAllAccountLimitStatuses } from './limits.js';
+import { buildAddAccountScript, createTerminalCommandFile } from './terminal.js';
 import { humanizeExp } from './ui.js';
 
 const REFRESH_INTERVAL_MS = 5 * 60 * 1000;
@@ -28,7 +28,9 @@ const ICON_COLORS = {
 let tray = null;
 let statuses = [];
 let refreshing = false;
+let refreshPromise = null;
 let switchingAlias = null;
+let savingLogin = false;
 let lastError = null;
 let refreshTimer = null;
 let accountWatcher = null;
@@ -178,52 +180,50 @@ function infoItem(label) {
   return { label, enabled: true };
 }
 
-function shellQuote(value) {
-  return `'${String(value).replace(/'/g, "'\\''")}'`;
-}
-
-function terminalCommand(command) {
-  const child = spawn(
-    'osascript',
-    [
-      '-e',
-      'tell application "Terminal" to activate',
-      '-e',
-      `tell application "Terminal" to do script ${JSON.stringify(command)}`,
-    ],
-    { detached: true, stdio: 'ignore' },
-  );
-  child.unref();
-}
-
-function addAnotherAccount() {
-  const env = process.env.CODEX_HOME ? `CODEX_HOME=${shellQuote(process.env.CODEX_HOME)} ` : '';
-  terminalCommand(
-    [
-      `cd ${shellQuote(PROJECT_ROOT)}`,
-      `${env}/usr/bin/env node ${shellQuote(CLI_BIN)} add --keep-current`,
-      'echo',
-      'echo "codex-acct: account flow finished. You can close this Terminal tab."',
-    ].join(' && '),
-  );
+async function addAnotherAccount() {
+  try {
+    const script = buildAddAccountScript({
+      execPath: process.execPath,
+      cliBin: CLI_BIN,
+      projectRoot: PROJECT_ROOT,
+    });
+    const commandFile = createTerminalCommandFile(script, { tempRoot: app.getPath('temp') });
+    const error = await shell.openPath(commandFile);
+    if (error) throw new Error(error);
+  } catch (err) {
+    dialog.showErrorBox(
+      'codex-acct',
+      `Could not open the account login flow: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 async function saveCurrentLogin() {
+  if (savingLogin) return;
+  savingLogin = true;
+  rebuildMenu();
   try {
+    if (refreshPromise) await refreshPromise;
     const result = preserveActiveAccount();
     if (!result) {
       dialog.showErrorBox('codex-acct', 'No active Codex login found. Run `codex login` or use "Add another account...".');
       return;
     }
-    new Notification({
+    await dialog.showMessageBox({
+      type: 'info',
+      buttons: ['OK'],
+      defaultId: 0,
       title: 'codex-acct',
-      body: result.created
-        ? `Saved current login as ${result.alias}`
-        : `Updated saved login ${result.alias}`,
-    }).show();
+      message: result.created
+        ? `Saved current login as “${result.alias}”.`
+        : `Updated saved login “${result.alias}”.`,
+    });
     await refreshStatuses({ notify: false });
   } catch (err) {
     dialog.showErrorBox('codex-acct', err instanceof Error ? err.message : String(err));
+  } finally {
+    savingLogin = false;
+    rebuildMenu();
   }
 }
 
@@ -367,13 +367,13 @@ function rebuildMenu() {
   template.push(
     { type: 'separator' },
     {
-      label: 'Save current Codex login',
-      enabled: !refreshing && !switchingAlias,
+      label: savingLogin ? 'Saving current Codex login...' : 'Save current Codex login',
+      enabled: !switchingAlias && !savingLogin,
       click: () => saveCurrentLogin(),
     },
     {
       label: 'Add another account...',
-      enabled: !refreshing && !switchingAlias,
+      enabled: !switchingAlias,
       click: () => addAnotherAccount(),
     },
     { type: 'separator' },
@@ -394,20 +394,28 @@ function rebuildMenu() {
 }
 
 async function refreshStatuses({ notify = false } = {}) {
-  if (refreshing) return;
-  refreshing = true;
-  rebuildMenu();
-  try {
-    statuses = await fetchAllAccountLimitStatuses({ refreshTokens: true });
-    lastError = null;
-    if (notify) {
-      new Notification({ title: 'codex-acct', body: 'Limits refreshed' }).show();
-    }
-  } catch (err) {
-    lastError = err instanceof Error ? err.message : String(err);
-  } finally {
-    refreshing = false;
+  if (refreshPromise) return refreshPromise;
+  const run = (async () => {
+    refreshing = true;
     rebuildMenu();
+    try {
+      statuses = await fetchAllAccountLimitStatuses({ refreshTokens: true });
+      lastError = null;
+      if (notify) {
+        new Notification({ title: 'codex-acct', body: 'Limits refreshed' }).show();
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    } finally {
+      refreshing = false;
+      rebuildMenu();
+    }
+  })();
+  refreshPromise = run;
+  try {
+    await run;
+  } finally {
+    if (refreshPromise === run) refreshPromise = null;
   }
 }
 

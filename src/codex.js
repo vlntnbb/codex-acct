@@ -1,10 +1,18 @@
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 
 const CODEX_DESKTOP_BUNDLE_ID = 'com.openai.codex';
 const CODEX_DESKTOP_PROCESS_NAMES = ['ChatGPT', 'Codex'];
+const CHATGPT_BUNDLED_CODEX = '/Applications/ChatGPT.app/Contents/Resources/codex';
 
-export function codexBinary() {
-  return process.env.CODEX_BIN || 'codex';
+export function codexBinary({
+  env = process.env,
+  platform = process.platform,
+  fileExists = fs.existsSync,
+} = {}) {
+  if (env.CODEX_BIN) return env.CODEX_BIN;
+  if (platform === 'darwin' && fileExists(CHATGPT_BUNDLED_CODEX)) return CHATGPT_BUNDLED_CODEX;
+  return 'codex';
 }
 
 function loginArgs(extraArgs) {
