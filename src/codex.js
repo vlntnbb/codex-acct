@@ -1,8 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const CODEX_DESKTOP_BUNDLE_ID = 'com.openai.codex';
 const CODEX_DESKTOP_PROCESS_NAMES = ['ChatGPT', 'Codex'];
+const CODEX_APP_BUNDLED_CODEX =
+  '/Applications/Codex.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
 const CHATGPT_BUNDLED_CODEX = '/Applications/ChatGPT.app/Contents/Resources/codex';
 
 export function codexBinary({
@@ -11,7 +15,11 @@ export function codexBinary({
   fileExists = fs.existsSync,
 } = {}) {
   if (env.CODEX_BIN) return env.CODEX_BIN;
-  if (platform === 'darwin' && fileExists(CHATGPT_BUNDLED_CODEX)) return CHATGPT_BUNDLED_CODEX;
+  if (platform === 'darwin') {
+    for (const bundledBinary of [CODEX_APP_BUNDLED_CODEX, CHATGPT_BUNDLED_CODEX]) {
+      if (fileExists(bundledBinary)) return bundledBinary;
+    }
+  }
   return 'codex';
 }
 
@@ -23,11 +31,20 @@ function loginArgs(extraArgs) {
   return hasServiceTierOverride ? ['login', ...extraArgs] : ['login', '-c', 'service_tier=flex', ...extraArgs];
 }
 
-export function runCodexLogin(extraArgs = []) {
-  const bin = codexBinary();
-  const result = spawnSync(bin, loginArgs(extraArgs), {
+export function runCodexLogin(
+  extraArgs = [],
+  {
+    env = process.env,
+    platform = process.platform,
+    fileExists = fs.existsSync,
+    spawn = spawnSync,
+  } = {},
+) {
+  const bin = codexBinary({ env, platform, fileExists });
+  const result = spawn(bin, loginArgs(extraArgs), {
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell: platform === 'win32',
+    env,
   });
   if (result.error && result.error.code === 'ENOENT') {
     return { ok: false, reason: 'not-found', bin };
@@ -36,6 +53,47 @@ export function runCodexLogin(extraArgs = []) {
     return { ok: false, reason: 'spawn-failed', bin, error: result.error };
   }
   return { ok: result.status === 0, status: result.status, bin };
+}
+
+export function runCodexLoginIsolated(
+  extraArgs = [],
+  {
+    env = process.env,
+    platform = process.platform,
+    fileExists = fs.existsSync,
+    spawn = spawnSync,
+    tempRoot = os.tmpdir(),
+  } = {},
+) {
+  const loginHome = fs.mkdtempSync(path.join(tempRoot, 'codex-acct-login-'));
+  fs.chmodSync(loginHome, 0o700);
+  try {
+    const result = runCodexLogin(
+      [...extraArgs, '-c', 'cli_auth_credentials_store=file'],
+      {
+        env: { ...env, CODEX_HOME: loginHome },
+        platform,
+        fileExists,
+        spawn,
+      },
+    );
+    if (!result.ok) return result;
+
+    const isolatedAuthFile = path.join(loginHome, 'auth.json');
+    if (!fs.existsSync(isolatedAuthFile)) {
+      return { ...result, ok: false, reason: 'missing-auth' };
+    }
+    try {
+      return {
+        ...result,
+        auth: JSON.parse(fs.readFileSync(isolatedAuthFile, 'utf8')),
+      };
+    } catch (error) {
+      return { ...result, ok: false, reason: 'invalid-auth', error };
+    }
+  } finally {
+    fs.rmSync(loginHome, { recursive: true, force: true });
+  }
 }
 
 export function isCodexRunning() {

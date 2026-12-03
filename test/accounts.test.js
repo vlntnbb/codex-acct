@@ -134,6 +134,21 @@ test('switchTo swaps auth.json and preserves the previous account', () => {
   });
 });
 
+test('switchTo can activate a refreshed snapshot without overwriting it from live auth', () => {
+  withTempHome(() => {
+    const stale = makeChatgptAuth({ email: 'a@x.io', accountId: 'acc-a' });
+    stale.tokens.refresh_token = 'stale-refresh';
+    const refreshed = structuredClone(stale);
+    refreshed.tokens.refresh_token = 'refreshed-token';
+
+    writeActive(stale);
+    registerAccount('work', { authData: refreshed });
+    switchTo('work', { preserveCurrent: false });
+
+    assert.equal(readJsonFile(authFilePath()).tokens.refresh_token, 'refreshed-token');
+  });
+});
+
 test('switching away from an unsaved account preserves it automatically', () => {
   withTempHome(() => {
     const saved = makeChatgptAuth({ email: 'saved@x.io', accountId: 'acc-saved' });

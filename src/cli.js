@@ -9,7 +9,7 @@ import { UserError } from './errors.js';
 import { fileExists, readJsonFile } from './fsx.js';
 import { identityFromAuth } from './jwt.js';
 import { loadIndex, saveIndex } from './store.js';
-import { isCodexDesktopRunning, isCodexRunning, runCodexLogin } from './codex.js';
+import { isCodexDesktopRunning, isCodexRunning, runCodexLoginIsolated } from './codex.js';
 import { paint, printTable, humanizeExp } from './ui.js';
 import { pickFromList } from './pick.js';
 import { fetchAllAccountLimitStatuses } from './limits.js';
@@ -78,7 +78,8 @@ Usage
 
 Options
   --json          machine-readable output (ls, who)
-  --refresh       refresh OAuth tokens before reading limits
+  --refresh       refresh saved inactive OAuth tokens before reading limits
+                  (the active session remains owned by Codex)
   --kill-codex    terminate Codex CLI before switching
   --restart-chatgpt-app
                   gracefully quit and reopen the macOS ChatGPT desktop app around switching
@@ -362,34 +363,56 @@ async function cmdAdd(args, values) {
   }
 
   repairCodexConfigIfNeeded();
+  const activeBeforeLogin = activeIdentity();
   const preserved = preserveActiveAccount();
   if (preserved?.created) {
     console.log(paint('gray', `saved current account as '${preserved.alias}' before login`));
   }
   console.log(paint('gray', 'launching `codex login` …'));
-  const result = runCodexLogin();
+  const result = runCodexLoginIsolated();
   if (!result.ok && result.reason === 'not-found') {
     throw new UserError(
       `could not find the \`codex\` binary (tried '${result.bin}'). Set CODEX_BIN, or save the current login with: codex-acct add --from-current`,
     );
   }
+  if (!result.ok && result.reason === 'missing-auth') {
+    throw new UserError('login finished but no isolated auth.json was written');
+  }
+  if (!result.ok && result.reason === 'invalid-auth') {
+    throw new UserError('login wrote an invalid isolated auth.json');
+  }
   if (!result.ok) throw new UserError(`\`codex login\` exited with status ${result.status}`);
 
-  const auth = readActiveAuth();
-  if (!auth) throw new UserError('login finished but no auth.json was written');
+  const auth = result.auth;
   const identitySource = identityFromAuth(auth);
   const alias = args[0] || aliasForIdentity(identitySource);
   validateAlias(alias);
   const { identity, duplicateOf, created } = registerAccount(alias, { authData: auth });
   reportAdded(alias, identity, duplicateOf, created);
-  if (values['keep-current'] && preserved?.alias) {
-    const { identity: restoredIdentity } = switchTo(preserved.alias);
+  const keepCurrent = Boolean(values['keep-current'] && preserved?.alias);
+  const refreshedCurrent = Boolean(
+    activeBeforeLogin?.accountId && activeBeforeLogin.accountId === identity.accountId,
+  );
+  if (refreshedCurrent) {
+    const activation = switchTo(alias, {
+      killCodex: true,
+      restartCodexDesktop: true,
+      preserveCurrent: false,
+    });
+    announceTerminated(activation.terminated);
+    announceDesktopRestart(activation);
     console.log(
       paint(
         'gray',
-        `restored active account to '${preserved.alias}' (${describe(restoredIdentity)})`,
+        `updated active account '${alias}' with the refreshed login`,
       ),
     );
+  } else if (keepCurrent) {
+    console.log(paint('gray', `kept active account '${preserved.alias}'`));
+  } else {
+    const activation = switchTo(alias, { killCodex: true, restartCodexDesktop: true });
+    announceTerminated(activation.terminated);
+    announceDesktopRestart(activation);
   }
   return 0;
 }

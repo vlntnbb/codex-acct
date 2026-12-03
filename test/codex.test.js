@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   codexBinary,
@@ -7,6 +10,7 @@ import {
   isCodexDesktopRunning,
   openCodexDesktop,
   quitCodexDesktopGracefully,
+  runCodexLoginIsolated,
 } from '../src/codex.js';
 
 test('codexBinary honors an explicit CODEX_BIN', () => {
@@ -20,9 +24,20 @@ test('codexBinary honors an explicit CODEX_BIN', () => {
   );
 });
 
-test('codexBinary uses the CLI bundled with ChatGPT on macOS', () => {
+test('codexBinary prefers the CLI bundled with the current Codex app on macOS', () => {
   assert.equal(
     codexBinary({ env: {}, platform: 'darwin', fileExists: () => true }),
+    '/Applications/Codex.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex',
+  );
+});
+
+test('codexBinary uses the legacy ChatGPT app CLI when the current app CLI is unavailable', () => {
+  assert.equal(
+    codexBinary({
+      env: {},
+      platform: 'darwin',
+      fileExists: (file) => file === '/Applications/ChatGPT.app/Contents/Resources/codex',
+    }),
     '/Applications/ChatGPT.app/Contents/Resources/codex',
   );
 });
@@ -87,4 +102,34 @@ test('openCodexDesktop targets the stable ChatGPT bundle id', () => {
 
   assert.equal(openCodexDesktop({ platform: 'darwin', spawn }).opened, true);
   assert.deepEqual(calls, [['open', ['-b', 'com.openai.codex']]]);
+});
+
+test('runCodexLoginIsolated logs in without exposing the current Codex home', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-acct-test-'));
+  const currentHome = path.join(tempRoot, 'current');
+  fs.mkdirSync(currentHome);
+  fs.writeFileSync(path.join(currentHome, 'auth.json'), '{"current":true}\n');
+  let isolatedHome = null;
+
+  try {
+    const result = runCodexLoginIsolated([], {
+      env: { CODEX_HOME: currentHome },
+      platform: 'linux',
+      fileExists: () => false,
+      tempRoot,
+      spawn(_command, args, options) {
+        isolatedHome = options.env.CODEX_HOME;
+        assert.notEqual(isolatedHome, currentHome);
+        assert.deepEqual(args.slice(-2), ['-c', 'cli_auth_credentials_store=file']);
+        fs.writeFileSync(path.join(isolatedHome, 'auth.json'), '{"isolated":true}\n');
+        return { status: 0 };
+      },
+    });
+
+    assert.deepEqual(result.auth, { isolated: true });
+    assert.equal(fs.readFileSync(path.join(currentHome, 'auth.json'), 'utf8'), '{"current":true}\n');
+    assert.equal(fs.existsSync(isolatedHome), false);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
 });

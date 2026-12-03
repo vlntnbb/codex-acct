@@ -1,13 +1,35 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import {
   codexUsageUrl,
   displayWindows,
   distinctDisplayWindows,
+  fetchAccountLimitStatus,
   isAuthenticationError,
   rateLimitSnapshotsFromPayload,
 } from '../src/limits.js';
+
+import { authFilePath, codexHome } from '../src/config.js';
+import { registerAccount } from '../src/accounts.js';
+import { makeChatgptAuth } from './helpers.js';
+
+async function withTempHome(run) {
+  const previous = process.env.CODEX_HOME;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-acct-limits-test-'));
+  process.env.CODEX_HOME = dir;
+  try {
+    fs.mkdirSync(codexHome(), { recursive: true });
+    return await run(dir);
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 test('codexUsageUrl uses ChatGPT wham path for backend-api bases', () => {
   assert.equal(codexUsageUrl('https://chatgpt.com/backend-api'), 'https://chatgpt.com/backend-api/wham/usage');
@@ -132,4 +154,52 @@ test('distinctDisplayWindows keeps separate 5h and weekly windows', () => {
 
   const entries = distinctDisplayWindows(displayWindows(snapshot));
   assert.deepEqual(entries.map((entry) => entry.kind), ['fiveHour', 'weekly']);
+});
+
+test('active account limit checks use live auth without rotating its refresh token', async () => {
+  await withTempHome(async () => {
+    const snapshot = makeChatgptAuth({ email: 'a@x.io', accountId: 'acc-a' });
+    snapshot.tokens.access_token = 'snapshot-access';
+    snapshot.tokens.refresh_token = 'snapshot-refresh';
+    const live = structuredClone(snapshot);
+    live.tokens.access_token = 'live-access';
+    live.tokens.refresh_token = 'live-refresh';
+    registerAccount('work', { authData: snapshot });
+    fs.writeFileSync(authFilePath(), JSON.stringify(live));
+    const requests = [];
+
+    const status = await fetchAccountLimitStatus(
+      {
+        alias: 'work',
+        email: 'a@x.io',
+        plan: 'pro',
+        accountId: 'acc-a',
+        isActive: true,
+        isDefault: true,
+      },
+      {
+        forceRefresh: true,
+        async fetchImpl(url, options) {
+          requests.push({ url, options });
+          return {
+            ok: true,
+            status: 200,
+            async text() {
+              return JSON.stringify({
+                account_id: 'acc-a',
+                rate_limit: {
+                  primary_window: { used_percent: 25, limit_window_seconds: 18000 },
+                },
+              });
+            },
+          };
+        },
+      },
+    );
+
+    assert.equal(status.error, null);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].options.headers.authorization, 'Bearer live-access');
+    assert.equal(requests[0].options.method, undefined);
+  });
 });

@@ -131,7 +131,12 @@ export function preserveActiveAccount() {
 
 export function switchTo(
   alias,
-  { killCodex = false, killCodexDesktop = false, restartCodexDesktop = false } = {},
+  {
+    killCodex = false,
+    killCodexDesktop = false,
+    restartCodexDesktop = false,
+    preserveCurrent = true,
+  } = {},
 ) {
   const index = loadIndex();
   if (!index.accounts[alias]) throw new UserError(`unknown account '${alias}'`);
@@ -143,7 +148,7 @@ export function switchTo(
     killCodexDesktop,
     restartCodexDesktop,
   });
-  const preserved = preserveActiveAccount();
+  const preserved = preserveCurrent ? preserveActiveAccount() : null;
   copyFileAtomic(snapshotFilePath(alias), authFilePath(), { mode: 0o600 });
   const identity = identityFromAuth(readSnapshot(alias));
   const desktopOpen = desktopQuit?.wasRunning ? openCodexDesktop() : null;

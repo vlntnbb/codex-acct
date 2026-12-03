@@ -2,7 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 
 import { identityFromAuth, decodeJwtPayload } from './jwt.js';
-import { listAccounts, preserveActiveAccount } from './accounts.js';
+import { listAccounts, preserveActiveAccount, readActiveAuth } from './accounts.js';
 import { readSnapshot, writeSnapshotFromData } from './store.js';
 
 const DEFAULT_CHATGPT_BASE_URL = 'https://chatgpt.com/backend-api';
@@ -118,6 +118,18 @@ function isChatGptAuth(auth) {
 
 function accountIdFromAuth(auth) {
   return auth?.tokens?.account_id || identityFromAuth(auth).accountId;
+}
+
+function liveAuthForAccount(account) {
+  if (!account?.isActive) return null;
+  const auth = readActiveAuth();
+  if (!auth) return null;
+  try {
+    const liveAccountId = accountIdFromAuth(auth);
+    return account.accountId && liveAccountId === account.accountId ? auth : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function refreshChatGptAuth(auth, options = {}) {
@@ -322,12 +334,15 @@ function statusFromUsage(account, auth, usage, fetchedAt) {
 export async function fetchAccountLimitStatus(account, options = {}) {
   const fetchedAt = new Date().toISOString();
   try {
-    let auth = readSnapshot(account.alias);
+    const liveAuth = liveAuthForAccount(account);
+    let auth = liveAuth || readSnapshot(account.alias);
+    const ownsRefresh = !liveAuth || options.refreshActive === true;
+    const refreshTokens = options.refreshTokens !== false && ownsRefresh;
     if (!isChatGptAuth(auth)) {
       throw new UsageFetchError('saved account is not a ChatGPT login');
     }
 
-    if (options.forceRefresh === true || (options.refreshTokens !== false && shouldRefreshAuth(auth))) {
+    if (refreshTokens && (options.forceRefresh === true || shouldRefreshAuth(auth))) {
       auth = await refreshChatGptAuth(auth, options);
       writeSnapshotFromData(account.alias, auth);
     }
@@ -337,13 +352,28 @@ export async function fetchAccountLimitStatus(account, options = {}) {
       usage = await fetchCodexUsage(auth, options);
     } catch (err) {
       if (
-        options.refreshTokens !== false &&
+        refreshTokens &&
         err instanceof UsageFetchError &&
         (err.status === 401 || err.status === 403)
       ) {
         auth = await refreshChatGptAuth(auth, options);
         writeSnapshotFromData(account.alias, auth);
         usage = await fetchCodexUsage(auth, options);
+      } else if (
+        liveAuth &&
+        err instanceof UsageFetchError &&
+        (err.status === 401 || err.status === 403)
+      ) {
+        const latestLiveAuth = liveAuthForAccount(account);
+        if (
+          latestLiveAuth?.tokens?.access_token &&
+          latestLiveAuth.tokens.access_token !== auth.tokens.access_token
+        ) {
+          auth = latestLiveAuth;
+          usage = await fetchCodexUsage(auth, options);
+        } else {
+          throw err;
+        }
       } else {
         throw err;
       }
